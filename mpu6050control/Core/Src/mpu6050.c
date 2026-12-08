@@ -10,13 +10,12 @@
 #define MPU6050_WHO_AM_I    0x75U
 #define MPU_ACCEL_XOUT_H    0x3BU
 #define MPU6050_PWR_MGMT_1  0x6BU
+#define MPU_DATA_TIMEOUT_MS 5U
 
 HAL_StatusTypeDef mpu6050_read_data(MPU6050_Data *data)
 {
     uint8_t buffer[14];
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(
-        &hi2c1, MPU6050_ADDR, MPU_ACCEL_XOUT_H, I2C_MEMADD_SIZE_8BIT,
-        buffer, sizeof(buffer), 100);
+    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(&hi2c1, MPU6050_ADDR, MPU_ACCEL_XOUT_H, I2C_MEMADD_SIZE_8BIT, buffer, sizeof(buffer), MPU_DATA_TIMEOUT_MS);
     if (status != HAL_OK) {
         return status;
     }

@@ -41,8 +41,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
-
+#define SAMPLE_PERIOD_MS 20U
 
 /* USER CODE END PD */
 
@@ -111,11 +110,12 @@ int main(void)
   }
   encoder_init();
   uint32_t last_sample_ms = HAL_GetTick();
+  uint32_t sample_slot_ms = last_sample_ms;
   uint32_t last_mpu_retry_ms = last_sample_ms;
   float gyro_z_raw = NAN;  // 首次成功读取前，I5 暂无有效样本
   static volatile int32_t position_counts;  // 编码器累计计数，方便调试时观察
   float gyro_z_bias = -100.0f;
-  float gyro_z_omega = 0.0f;
+  float gyro_z_omega = NAN;
   float yaw_deg = 0.0f;
 
   /* USER CODE END 2 */
@@ -128,23 +128,35 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     uint32_t now = HAL_GetTick();
-    uint32_t elapsed_ms = now - last_sample_ms;
-    if (elapsed_ms >= 20U)
+    uint32_t slot_elapsed_ms = now - sample_slot_ms;
+    if (slot_elapsed_ms >= SAMPLE_PERIOD_MS)
     {
+      // 对齐到最近一个 20 ms 节拍；错过的周期不补读。
+      sample_slot_ms = now - slot_elapsed_ms % SAMPLE_PERIOD_MS;
+      float dt_s = (now - last_sample_ms) * 0.001f;
       last_sample_ms = now;
-      float dt_s = elapsed_ms * 0.001f;
 
-    if (isfinite(gyro_z_raw))
-    {
-        raw_calc(gyro_z_bias, gyro_z_raw, dt_s, &gyro_z_omega, &yaw_deg);
-    }
+      uint8_t consecutive_sample = isfinite(gyro_z_raw) && slot_elapsed_ms < 2U * SAMPLE_PERIOD_MS;
+      gyro_z_raw = NAN;
+      gyro_z_omega = NAN;
+      if (mpu_status == HAL_OK)
+      {
+        MPU6050_Data mpu_data;
+        mpu_status = mpu6050_read_data(&mpu_data);
+        if (mpu_status == HAL_OK)
+        {
+          gyro_z_raw = mpu_data.Gyro_Z_RAW;
+          // 首帧和断采后的首帧只更新角速度，不用本帧读数回填缺失角度。
+          raw_calc(gyro_z_bias, gyro_z_raw, consecutive_sample ? dt_s : 0.0f, &gyro_z_omega, &yaw_deg);
+        }
+      }
+
       int16_t delta = encoder_delta();
       position_counts += delta;
 
       float period_ms;
       float measured_rpm = encoder_read_rpm(&period_ms);
-      float rpm_ref = motor_control_update(measured_rpm, dt_s, (float)position_counts,
-                                           isfinite(gyro_z_raw) ? yaw_deg : NAN);
+      float rpm_ref = motor_control_update(measured_rpm, dt_s, (float)position_counts, isfinite(gyro_z_raw) ? yaw_deg : NAN);
       // VOFA+ JustFloat：I0～I4 电机数据，I5～I7 陀螺仪数据，I8 限坡后的目标转速
       struct 
       {
@@ -166,25 +178,15 @@ int main(void)
       HAL_UART_Transmit(&huart1, (uint8_t *)&sample, sizeof(sample), 10);
     }
 
-    if (mpu_status != HAL_OK) {
-      if (now - last_mpu_retry_ms < 100U) {
-        continue;
-      }
+    if (mpu_status != HAL_OK && now - last_mpu_retry_ms >= 100U)
+    {
       last_mpu_retry_ms = now;
       HAL_I2C_DeInit(&hi2c1);
       __HAL_RCC_I2C1_FORCE_RESET();
       __HAL_RCC_I2C1_RELEASE_RESET();
       MX_I2C1_Init();
       mpu_status = mpu6050_init();
-      continue;
     }
-
-    MPU6050_Data mpu_data;
-    mpu_status = mpu6050_read_data(&mpu_data);
-    gyro_z_raw = (mpu_status == HAL_OK) ? mpu_data.Gyro_Z_RAW : NAN;
-    
-
-   
   }
   /* USER CODE END 3 */
 }
