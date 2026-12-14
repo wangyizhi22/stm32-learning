@@ -1,0 +1,8 @@
+{
+    "C_Cpp.errorSquiggles": "disabled",
+    "code-runner.runInTerminal": true,
+    "code-runner.saveFileBeforeRun": true,
+    "code-runner.executorMap": {
+        "c": "cd $dir && clang -std=c11 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined \"$fileName\" -o a.out && ASAN_OPTIONS=detect_leaks=0 ./a.out"
+    }
+}
